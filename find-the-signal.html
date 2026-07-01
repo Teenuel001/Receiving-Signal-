@@ -1,0 +1,1475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#0a0a0f">
+<title>Find the Signal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<style>
+/* =========================================================
+   FIND THE SIGNAL — retro CRT tuning game
+   Palette:
+     --bg       #0a0a0f  (studio black)
+     --bezel    #2b2820  (aged plastic/wood bezel)
+     --bezel-lt #46402f
+     --phosphor #39ff88  (screen phosphor green)
+     --amber    #ffb020  (warning / mid signal)
+     --danger   #ff3b30  (critical signal)
+     --paper    #eae6d8  (off-white readout)
+   ========================================================= */
+
+:root {
+  --bg: #0a0a0f;
+  --bezel: #2b2820;
+  --bezel-lt: #4a4433;
+  --bezel-dk: #17140f;
+  --phosphor: #39ff88;
+  --phosphor-dim: #1c8a4c;
+  --amber: #ffb020;
+  --danger: #ff3b30;
+  --paper: #eae6d8;
+  --font-pixel: 'Press Start 2P', monospace;
+  --font-mono: 'VT323', monospace;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--paper);
+  font-family: var(--font-mono);
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+body {
+  background:
+    radial-gradient(circle at 50% 30%, #14131a 0%, var(--bg) 70%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* subtle ambient vignette + noise texture over the whole page */
+.crt-global-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 500;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.55) 100%);
+}
+
+/* ================= STAGE LAYOUT ================= */
+.stage {
+  width: 100%;
+  max-width: 640px;
+  height: 100%;
+  max-height: 900px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px;
+}
+
+/* ================= HUD ================= */
+.hud {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-family: var(--font-pixel);
+  font-size: 10px;
+  color: var(--phosphor);
+  padding: 6px 10px;
+  border: 2px solid var(--bezel-lt);
+  border-radius: 6px;
+  background: linear-gradient(180deg, #1a1812, #100f0a);
+  text-shadow: 0 0 6px rgba(57,255,136,0.6);
+  flex-wrap: wrap;
+}
+
+.hud-block { display: flex; flex-direction: column; gap: 4px; min-width: 52px; }
+.hud-label { color: var(--paper); opacity: 0.55; font-size: 8px; }
+.hud-value { color: var(--phosphor); font-size: 12px; }
+
+.hud-block-best .hud-label { color: var(--amber); opacity: 0.9; }
+.hud-block-best .hud-value {
+  color: var(--amber);
+  text-shadow: 0 0 8px rgba(255,176,32,0.8);
+}
+
+.icon-btn {
+  margin-left: auto;
+  background: var(--bezel-dk);
+  border: 2px solid var(--bezel-lt);
+  color: var(--paper);
+  font-size: 16px;
+  border-radius: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.icon-btn:active { transform: translateY(1px); }
+
+/* ================= TV SET ================= */
+.tv-wrapper { display: flex; justify-content: center; width: 100%; }
+
+.tv-set {
+  width: min(88vw, 420px);
+  background: linear-gradient(160deg, var(--bezel-lt), var(--bezel) 55%, var(--bezel-dk));
+  border-radius: 24px;
+  padding: 18px 18px 14px;
+  box-shadow:
+    inset 0 2px 4px rgba(255,255,255,0.08),
+    inset 0 -6px 12px rgba(0,0,0,0.6),
+    0 20px 40px rgba(0,0,0,0.6);
+  position: relative;
+}
+
+.tv-brand {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  color: var(--paper);
+  opacity: 0.6;
+  letter-spacing: 1px;
+  text-align: center;
+  margin-bottom: 10px;
+}
+
+.tv-screen-bezel {
+  background: #050505;
+  border-radius: 14px;
+  padding: 10px;
+  box-shadow: inset 0 0 0 3px #000, inset 0 0 20px rgba(0,0,0,0.9);
+}
+
+.tv-screen {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 60px / 40px;
+  overflow: hidden;
+  background: #000;
+  box-shadow: inset 0 0 60px rgba(0,0,0,0.9), inset 0 0 6px #000;
+}
+
+#staticCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges;
+  transition: opacity 0.1s linear;
+}
+
+/* Clear broadcast content — always present underneath, revealed as the
+   static canvas above it fades out with rising clarity */
+.broadcast {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: linear-gradient(180deg, #041a12, #01120c 70%);
+}
+
+.broadcast-bars {
+  display: flex;
+  gap: 5px;
+  height: 34%;
+  align-items: flex-end;
+}
+.broadcast-bars span {
+  width: 8px;
+  background: var(--phosphor);
+  box-shadow: 0 0 8px var(--phosphor);
+  animation: barPulse 0.6s ease-in-out infinite alternate;
+}
+.broadcast-bars span:nth-child(1){ height:40%; animation-delay:0s; }
+.broadcast-bars span:nth-child(2){ height:70%; animation-delay:0.05s; }
+.broadcast-bars span:nth-child(3){ height:100%; animation-delay:0.1s; }
+.broadcast-bars span:nth-child(4){ height:55%; animation-delay:0.15s; }
+.broadcast-bars span:nth-child(5){ height:85%; animation-delay:0.2s; }
+.broadcast-bars span:nth-child(6){ height:35%; animation-delay:0.25s; }
+@keyframes barPulse { from { transform: scaleY(0.6); } to { transform: scaleY(1); } }
+
+.broadcast-text {
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  color: var(--phosphor);
+  text-shadow: 0 0 10px var(--phosphor);
+  letter-spacing: 2px;
+}
+
+/* scanline overlay, always present, animates gently */
+.scanlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0,0,0,0.28) 0px,
+    rgba(0,0,0,0.28) 1px,
+    transparent 2px,
+    transparent 3px
+  );
+  mix-blend-mode: multiply;
+  animation: scanlineDrift 6s linear infinite;
+}
+@keyframes scanlineDrift {
+  from { background-position: 0 0; }
+  to { background-position: 0 100px; }
+}
+
+.screen-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 40px rgba(0,0,0,0.8);
+  background: radial-gradient(circle at 50% 50%, rgba(255,255,255,0.05), transparent 70%);
+}
+
+/* glitch layer flashes RGB-split bars when close to lock */
+.glitch-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  mix-blend-mode: screen;
+}
+.glitch-layer.active {
+  opacity: 1;
+  animation: glitchFlicker 0.25s steps(2) infinite;
+}
+@keyframes glitchFlicker {
+  0%   { box-shadow: inset 4px 0 0 rgba(255,0,80,0.35), inset -4px 0 0 rgba(0,255,255,0.35); }
+  50%  { box-shadow: inset -3px 0 0 rgba(255,0,80,0.35), inset 3px 0 0 rgba(0,255,255,0.35); }
+  100% { box-shadow: inset 4px 0 0 rgba(255,0,80,0.35), inset -4px 0 0 rgba(0,255,255,0.35); }
+}
+
+/* no signal message */
+.no-signal {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0,0,0,0.4);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+}
+.no-signal.visible { opacity: 1; }
+.no-signal span {
+  font-family: var(--font-pixel);
+  font-size: 14px;
+  color: var(--danger);
+  text-shadow: 0 0 12px var(--danger);
+  animation: noSignalBlink 1s steps(1) infinite;
+}
+@keyframes noSignalBlink { 50% { opacity: 0.15; } }
+
+/* ================= TV PANEL (controls under screen) ================= */
+.tv-panel {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.panel-label {
+  font-size: 8px;
+  font-family: var(--font-pixel);
+  color: var(--paper);
+  opacity: 0.6;
+  display: block;
+  margin-bottom: 4px;
+}
+
+.signal-meter-wrap { flex: 1 1 140px; }
+.signal-meter {
+  width: 100%;
+  height: 14px;
+  background: #0d0c08;
+  border-radius: 4px;
+  border: 2px solid var(--bezel-dk);
+  overflow: hidden;
+  box-shadow: inset 0 0 4px rgba(0,0,0,0.8);
+}
+.signal-meter-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, var(--phosphor-dim), var(--phosphor));
+  transition: width 0.12s linear, background-color 0.2s linear;
+  box-shadow: 0 0 8px var(--phosphor);
+}
+.signal-meter-fill.warn { background: linear-gradient(90deg, #a86c00, var(--amber)); box-shadow: 0 0 8px var(--amber); }
+.signal-meter-fill.danger { background: linear-gradient(90deg, #7a0e08, var(--danger)); box-shadow: 0 0 8px var(--danger); }
+
+.lock-bars-wrap { flex: 0 0 auto; }
+.lock-bars { display: flex; gap: 3px; align-items: flex-end; height: 16px; }
+.lock-bars span {
+  width: 6px;
+  height: 20%;
+  background: #2a2a2a;
+  border-radius: 1px;
+  transition: height 0.1s linear, background-color 0.1s linear;
+}
+.lock-bars span:nth-child(1){height:20%;}
+.lock-bars span:nth-child(2){height:40%;}
+.lock-bars span:nth-child(3){height:60%;}
+.lock-bars span:nth-child(4){height:80%;}
+.lock-bars span:nth-child(5){height:100%;}
+.lock-bars span.lit { background: var(--phosphor); box-shadow: 0 0 6px var(--phosphor); }
+
+.tv-knobs { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-left: auto; }
+.knob {
+  width: 30px; height: 30px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #6b6250, #2a2620 70%);
+  border: 2px solid var(--bezel-dk);
+  position: relative;
+  transition: transform 0.05s linear;
+}
+.knob-notch {
+  position: absolute;
+  top: 3px; left: 50%;
+  width: 2px; height: 10px;
+  background: var(--paper);
+  transform: translateX(-50%);
+}
+.knob-label { font-size: 7px; font-family: var(--font-pixel); opacity: 0.6; }
+
+/* ================= FREQUENCY DIAL ================= */
+.dial-wrap {
+  width: min(88vw, 420px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.dial-track {
+  width: 100%;
+  height: 10px;
+  background: repeating-linear-gradient(90deg, #333 0, #333 1px, transparent 1px, transparent 10px);
+  border: 2px solid var(--bezel-lt);
+  border-radius: 4px;
+  position: relative;
+  background-color: #0d0c08;
+}
+.dial-needle {
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 3px;
+  height: 18px;
+  background: var(--danger);
+  box-shadow: 0 0 6px var(--danger);
+  transform: translateX(-50%);
+  transition: left 0.05s linear;
+}
+.dial-readout {
+  font-family: var(--font-pixel);
+  font-size: 14px;
+  color: var(--phosphor);
+  text-shadow: 0 0 8px var(--phosphor);
+}
+.dial-readout small { font-size: 8px; opacity: 0.7; }
+
+/* ================= CONTROLS HINT (desktop only) ================= */
+.controls-hint {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  justify-content: center;
+  font-size: 13px;
+  opacity: 0.5;
+  letter-spacing: 0.5px;
+}
+
+/* ================= TOUCH CONTROLS (mobile only) ================= */
+.touch-controls {
+  display: none; /* shown via media query below on touch/coarse-pointer devices */
+  width: 100%;
+  max-width: 420px;
+  align-items: stretch;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 4px;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.touch-btn {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+  border: 2px solid var(--bezel-lt);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #2c2820, #17150f);
+  color: var(--phosphor);
+  box-shadow: 0 4px 0 var(--bezel-dk), inset 0 1px 0 rgba(255,255,255,0.08);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+
+.touch-tune {
+  flex: 1 1 0;
+  min-height: 64px;
+  font-size: 26px;
+  text-shadow: 0 0 8px var(--phosphor);
+}
+
+.touch-btn-arrow { pointer-events: none; }
+
+.touch-lock {
+  flex: 1.3 1 0;
+  min-height: 64px;
+  font-family: var(--font-pixel);
+  font-size: 13px;
+  color: var(--bezel-dk);
+  background: linear-gradient(180deg, #4dffa0, var(--phosphor));
+  box-shadow: 0 4px 0 var(--phosphor-dim), 0 0 16px rgba(57,255,136,0.45);
+  text-shadow: none;
+}
+.touch-btn-label { pointer-events: none; }
+
+.touch-btn:active,
+.touch-btn.pressed {
+  transform: translateY(4px);
+  box-shadow: 0 0 0 var(--bezel-dk);
+}
+.touch-lock:active,
+.touch-lock.pressed {
+  box-shadow: 0 0 0 var(--phosphor-dim);
+}
+
+/* Show touch-specific UI only on touch / coarse-pointer devices;
+   keep keyboard hints for mouse+keyboard users. */
+.touch-only-line { display: none; }
+
+@media (hover: none), (pointer: coarse) {
+  .controls-hint { display: none; }
+  .touch-controls { display: flex; }
+  .touch-only-line { display: block; }
+}
+
+/* ================= OVERLAY SCREENS ================= */
+.overlay-screen {
+  position: fixed;
+  inset: 0;
+  background: rgba(3,3,5,0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 20px;
+  overflow-y: auto;
+}
+.overlay-screen.hidden { display: none; }
+
+.overlay-card {
+  text-align: center;
+  max-width: 420px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  margin: auto;
+}
+
+.overlay-title {
+  font-family: var(--font-pixel);
+  font-size: 20px;
+  color: var(--phosphor);
+  text-shadow: 0 0 12px var(--phosphor);
+  margin: 0;
+}
+
+.glitch-title {
+  font-family: var(--font-pixel);
+  font-size: clamp(20px, 6vw, 30px);
+  color: var(--phosphor);
+  margin: 0;
+  position: relative;
+  text-shadow: 0 0 14px var(--phosphor);
+}
+.glitch-title::before,
+.glitch-title::after {
+  content: attr(data-text);
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%;
+  overflow: hidden;
+  clip-path: inset(0 0 0 0);
+}
+.glitch-title::before {
+  color: #ff2a6d;
+  animation: glitchTop 2.4s infinite linear alternate-reverse;
+  mix-blend-mode: screen;
+}
+.glitch-title::after {
+  color: #05d9e8;
+  animation: glitchBottom 2.1s infinite linear alternate-reverse;
+  mix-blend-mode: screen;
+}
+@keyframes glitchTop {
+  0%   { clip-path: inset(0 0 85% 0); transform: translate(-2px,-1px); }
+  30%  { clip-path: inset(10% 0 60% 0); transform: translate(2px,1px); }
+  60%  { clip-path: inset(40% 0 30% 0); transform: translate(-1px,1px); }
+  100% { clip-path: inset(70% 0 5% 0); transform: translate(2px,-1px); }
+}
+@keyframes glitchBottom {
+  0%   { clip-path: inset(70% 0 5% 0); transform: translate(2px,1px); }
+  30%  { clip-path: inset(40% 0 30% 0); transform: translate(-2px,-1px); }
+  60%  { clip-path: inset(10% 0 60% 0); transform: translate(1px,-1px); }
+  100% { clip-path: inset(0 0 85% 0); transform: translate(-2px,1px); }
+}
+
+.overlay-sub { font-size: 18px; opacity: 0.85; margin: 0; }
+.overlay-instructions { font-size: 15px; opacity: 0.75; line-height: 1.7; }
+.overlay-footnote { font-size: 14px; opacity: 0.5; }
+
+.new-high-badge {
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  color: var(--amber);
+  text-shadow: 0 0 10px rgba(255,176,32,0.8);
+  animation: bestPulse 1s ease-in-out infinite;
+}
+@keyframes bestPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+/* Best score + top-scores leaderboard, shown on start & game-over screens */
+.leaderboard {
+  width: 100%;
+  max-width: 280px;
+  border: 2px solid var(--bezel-lt);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #1a1812, #100f0a);
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.leaderboard-best {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--bezel-lt);
+}
+.leaderboard-best-label {
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  color: var(--amber);
+  letter-spacing: 1px;
+}
+.leaderboard-best-value {
+  font-family: var(--font-pixel);
+  font-size: 18px;
+  color: var(--amber);
+  text-shadow: 0 0 10px rgba(255,176,32,0.8);
+}
+
+.leaderboard-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 15px;
+}
+.leaderboard-list li {
+  display: flex;
+  justify-content: space-between;
+  color: var(--paper);
+  opacity: 0.8;
+}
+.leaderboard-list li .lb-rank {
+  color: var(--phosphor);
+  opacity: 0.9;
+  width: 28px;
+}
+.leaderboard-list li.lb-empty {
+  opacity: 0.4;
+  justify-content: center;
+}
+
+.retro-btn {
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  color: var(--bezel-dk);
+  background: var(--phosphor);
+  border: none;
+  padding: 14px 22px;
+  border-radius: 4px;
+  cursor: pointer;
+  box-shadow: 0 4px 0 var(--phosphor-dim), 0 0 20px rgba(57,255,136,0.5);
+  transition: transform 0.05s linear;
+}
+.retro-btn:active { transform: translateY(4px); box-shadow: 0 0 0 var(--phosphor-dim); }
+
+/* ================= RESPONSIVE ================= */
+@media (max-width: 480px) {
+  .hud { font-size: 8px; gap: 8px; }
+  .hud-value { font-size: 10px; }
+  .controls-hint { font-size: 11px; gap: 10px; }
+  .tv-panel { gap: 10px; }
+  .touch-tune, .touch-lock { min-height: 56px; }
+  .touch-controls { gap: 8px; }
+}
+
+@media (max-height: 700px) {
+  .tv-set { padding: 12px 12px 10px; }
+  .controls-hint { display: none; }
+  .stage { gap: 6px; padding: 8px; }
+  .touch-tune, .touch-lock { min-height: 52px; }
+  .dial-readout { font-size: 12px; }
+}
+
+@media (max-height: 560px) {
+  .hud { padding: 4px 8px; }
+  .tv-brand { display: none; }
+  .tv-set { padding: 8px 10px 8px; border-radius: 16px; }
+  .tv-panel { margin-top: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scanlines, .glitch-title::before, .glitch-title::after, .broadcast-bars span { animation: none !important; }
+}
+
+</style>
+</head>
+<body>
+
+<!-- Ambient scanline + vignette layer sits above everything -->
+<div class="crt-global-overlay" aria-hidden="true"></div>
+
+<div class="stage">
+
+  <!-- ======================= HEADER / HUD ======================= -->
+  <header class="hud">
+    <div class="hud-block">
+      <span class="hud-label">SCORE</span>
+      <span class="hud-value" id="scoreValue">0</span>
+    </div>
+    <div class="hud-block hud-block-best">
+      <span class="hud-label">🏆 BEST</span>
+      <span class="hud-value" id="highScoreValue">0</span>
+    </div>
+    <div class="hud-block">
+      <span class="hud-label">CH.</span>
+      <span class="hud-value" id="levelValue">1</span>
+    </div>
+    <button id="pauseBtn" class="icon-btn" title="Pause" aria-label="Pause">⏸</button>
+    <button id="muteBtn" class="icon-btn" title="Toggle sound" aria-label="Toggle sound">🔊</button>
+  </header>
+
+  <!-- ======================= TV SET ======================= -->
+  <div class="tv-wrapper">
+    <div class="tv-set">
+      <div class="tv-brand">SIGNAL-TRON 500</div>
+
+      <div class="tv-screen-bezel">
+        <div class="tv-screen" id="tvScreen">
+          <!-- Clear broadcast content, sits underneath the static layer -->
+          <div class="broadcast" id="broadcast">
+            <div class="broadcast-bars">
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+            </div>
+            <div class="broadcast-text" id="broadcastText">ON AIR</div>
+          </div>
+
+          <!-- Static / noise render target, fades out as clarity rises -->
+          <canvas id="staticCanvas" width="160" height="120"></canvas>
+
+          <div class="scanlines" aria-hidden="true"></div>
+          <div class="screen-glow" aria-hidden="true"></div>
+          <div class="glitch-layer" id="glitchLayer" aria-hidden="true"></div>
+
+          <!-- No signal overlay -->
+          <div class="no-signal" id="noSignalOverlay">
+            <span>NO SIGNAL</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Control panel under the screen -->
+      <div class="tv-panel">
+        <div class="signal-meter-wrap">
+          <span class="panel-label">SIGNAL STRENGTH</span>
+          <div class="signal-meter">
+            <div class="signal-meter-fill" id="meterFill"></div>
+          </div>
+        </div>
+
+        <div class="lock-bars-wrap">
+          <span class="panel-label">TUNING</span>
+          <div class="lock-bars" id="lockBars">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+
+        <div class="tv-knobs">
+          <div class="knob" id="knobFreq"><div class="knob-notch"></div></div>
+          <div class="knob-label">FREQ</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= FREQUENCY DIAL ======================= -->
+  <div class="dial-wrap">
+    <div class="dial-track">
+      <div class="dial-needle" id="dialNeedle"></div>
+    </div>
+    <div class="dial-readout">
+      <span id="freqReadout">50.0</span> <small>MHz</small>
+    </div>
+  </div>
+
+  <!-- ======================= CONTROLS HINT (desktop) ======================= -->
+  <div class="controls-hint">
+    <span>◀ ▶ / A D — Tune</span>
+    <span>SPACE — Lock</span>
+    <span>P — Pause</span>
+  </div>
+
+  <!-- ======================= TOUCH CONTROLS (mobile) ======================= -->
+  <div class="touch-controls">
+    <button class="touch-btn touch-tune" id="tuneLeftBtn" aria-label="Tune down">
+      <span class="touch-btn-arrow">◀</span>
+    </button>
+    <button class="touch-btn touch-lock" id="lockBtn" aria-label="Lock signal">
+      <span class="touch-btn-label">LOCK</span>
+    </button>
+    <button class="touch-btn touch-tune" id="tuneRightBtn" aria-label="Tune up">
+      <span class="touch-btn-arrow">▶</span>
+    </button>
+  </div>
+</div>
+
+<!-- ======================= START SCREEN ======================= -->
+<div class="overlay-screen" id="startScreen">
+  <div class="overlay-card">
+    <h1 class="glitch-title" data-text="FIND THE SIGNAL">FIND THE SIGNAL</h1>
+    <p class="overlay-sub">Tune the old set before the broadcast fades to static.</p>
+    <div class="overlay-instructions">
+      <p><strong>◀ / ▶</strong> or <strong>A / D</strong> — adjust frequency</p>
+      <p class="touch-only-line"><strong>Hold ◀ ▶</strong> on screen — adjust frequency</p>
+      <p><strong>SPACE</strong> — attempt to lock the signal</p>
+      <p class="touch-only-line">Tap <strong>LOCK</strong> — attempt to lock the signal</p>
+      <p><strong>P</strong> — pause &nbsp;|&nbsp; <strong>R</strong> — restart</p>
+    </div>
+    <button class="retro-btn" id="startBtn">TAP TO START</button>
+
+    <div class="leaderboard">
+      <div class="leaderboard-best">
+        <span class="leaderboard-best-label">BEST SCORE</span>
+        <span class="leaderboard-best-value" id="startHighScore">0</span>
+      </div>
+      <ol class="leaderboard-list" id="startLeaderboardList">
+        <!-- populated by JS -->
+      </ol>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= PAUSE SCREEN ======================= -->
+<div class="overlay-screen hidden" id="pauseScreen">
+  <div class="overlay-card">
+    <h2 class="overlay-title">PAUSED</h2>
+    <button class="retro-btn" id="resumeBtn">RESUME</button>
+    <p class="overlay-footnote">Press P to resume</p>
+  </div>
+</div>
+
+<!-- ======================= GAME OVER SCREEN ======================= -->
+<div class="overlay-screen hidden" id="gameOverScreen">
+  <div class="overlay-card">
+    <h2 class="overlay-title glitch-title" data-text="SIGNAL LOST">SIGNAL LOST</h2>
+    <p class="overlay-sub" id="finalScoreText">Final Score: 0</p>
+    <p class="overlay-sub new-high-badge" id="newHighScoreText">New High Score!</p>
+    <button class="retro-btn" id="restartBtn">TRY AGAIN</button>
+    <p class="overlay-footnote">Press R to restart</p>
+
+    <div class="leaderboard">
+      <div class="leaderboard-best">
+        <span class="leaderboard-best-label">BEST SCORE</span>
+        <span class="leaderboard-best-value" id="gameOverHighScore">0</span>
+      </div>
+      <ol class="leaderboard-list" id="gameOverLeaderboardList">
+        <!-- populated by JS -->
+      </ol>
+    </div>
+  </div>
+</div>
+
+<script>
+/* =========================================================
+   FIND THE SIGNAL
+   Retro CRT tuning game — vanilla JS, no dependencies.
+   ========================================================= */
+
+(() => {
+  'use strict';
+
+  /* ---------------------------------------------------------
+     DOM REFERENCES
+  --------------------------------------------------------- */
+  const el = {
+    scoreValue: document.getElementById('scoreValue'),
+    highScoreValue: document.getElementById('highScoreValue'),
+    levelValue: document.getElementById('levelValue'),
+    muteBtn: document.getElementById('muteBtn'),
+
+    staticCanvas: document.getElementById('staticCanvas'),
+    broadcast: document.getElementById('broadcast'),
+    broadcastText: document.getElementById('broadcastText'),
+    glitchLayer: document.getElementById('glitchLayer'),
+    noSignalOverlay: document.getElementById('noSignalOverlay'),
+
+    pauseBtn: document.getElementById('pauseBtn'),
+    tuneLeftBtn: document.getElementById('tuneLeftBtn'),
+    tuneRightBtn: document.getElementById('tuneRightBtn'),
+    lockBtn: document.getElementById('lockBtn'),
+
+    meterFill: document.getElementById('meterFill'),
+    lockBars: document.getElementById('lockBars').children,
+
+    dialNeedle: document.getElementById('dialNeedle'),
+    freqReadout: document.getElementById('freqReadout'),
+
+    knobFreq: document.getElementById('knobFreq'),
+
+    startScreen: document.getElementById('startScreen'),
+    startBtn: document.getElementById('startBtn'),
+    startHighScore: document.getElementById('startHighScore'),
+    startLeaderboardList: document.getElementById('startLeaderboardList'),
+
+    pauseScreen: document.getElementById('pauseScreen'),
+    resumeBtn: document.getElementById('resumeBtn'),
+
+    gameOverScreen: document.getElementById('gameOverScreen'),
+    restartBtn: document.getElementById('restartBtn'),
+    finalScoreText: document.getElementById('finalScoreText'),
+    newHighScoreText: document.getElementById('newHighScoreText'),
+    gameOverHighScore: document.getElementById('gameOverHighScore'),
+    gameOverLeaderboardList: document.getElementById('gameOverLeaderboardList'),
+  };
+
+  const ctx = el.staticCanvas.getContext('2d');
+  const CANVAS_W = el.staticCanvas.width;
+  const CANVAS_H = el.staticCanvas.height;
+
+  /* ---------------------------------------------------------
+     GAME CONSTANTS
+  --------------------------------------------------------- */
+  const FREQ_MIN = 0;
+  const FREQ_MAX = 100;
+  const TUNE_SPEED = 55;          // units/sec while holding a direction key
+  const TOLERANCE_RANGE = 16;     // distance at which clarity hits 0
+  const LOCK_THRESHOLD = 4;       // distance within which Space can lock
+  const BASE_DRAIN_RATE = 3.4;    // %/sec meter drain at level 1, score 0
+  const DRAIN_PER_LEVEL = 0.8;    // additional %/sec drain per level
+  const DRAIN_PER_SCORE = 0.006;  // additional %/sec drain per score point (ramps continuously)
+  const MAX_SCORE_DRAIN_BONUS = 7;// cap on how much score alone can add to drain
+  const BASE_DRIFT = 1.6;         // target drift speed at level 1
+  const DRIFT_PER_LEVEL = 0.5;    // additional drift speed per level
+  const LOCKS_PER_LEVEL = 3;      // successful locks needed to level up
+  const HS_KEY = 'findTheSignal_highScore';
+  const TOP_SCORES_KEY = 'findTheSignal_topScores';
+  const MAX_TOP_SCORES = 5;
+  const MUTE_KEY = 'findTheSignal_muted';
+
+  /* ---------------------------------------------------------
+     GAME STATE
+  --------------------------------------------------------- */
+  let state = 'start';   // 'start' | 'playing' | 'paused' | 'gameover'
+  let freq = 50;
+  let target = randomFreq();
+  let driftDir = Math.random() < 0.5 ? -1 : 1;
+  let meter = 100;
+  let score = 0;
+  let highScore = parseInt(localStorage.getItem(HS_KEY) || '0', 10);
+  let topScores = loadTopScores();
+  let level = 1;
+  let locksThisLevel = 0;
+  let muted = localStorage.getItem(MUTE_KEY) === 'true';
+  let lockFlashTimer = 0;   // shows "ON AIR" success flash
+  let errorFlashTimer = 0;  // shows red mistune flash
+  let lastTime = performance.now();
+
+  const keys = { left: false, right: false };
+
+  /* ---------------------------------------------------------
+     AUDIO — generated with the Web Audio API, no sound files
+  --------------------------------------------------------- */
+  let audioCtx = null;
+  let noiseSource = null;
+  let noiseGain = null;
+  let tuneOsc = null;
+  let tuneGain = null;
+
+  function ensureAudio() {
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    // Continuous static noise bed, volume driven by signal weakness
+    const bufferSize = audioCtx.sampleRate * 2;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+    noiseSource = audioCtx.createBufferSource();
+    noiseSource.buffer = buffer;
+    noiseSource.loop = true;
+    noiseGain = audioCtx.createGain();
+    noiseGain.gain.value = 0;
+    noiseSource.connect(noiseGain).connect(audioCtx.destination);
+    noiseSource.start();
+
+    // Tuning sweep oscillator, only audible while adjusting frequency
+    tuneOsc = audioCtx.createOscillator();
+    tuneOsc.type = 'sine';
+    tuneOsc.frequency.value = 440;
+    tuneGain = audioCtx.createGain();
+    tuneGain.gain.value = 0;
+    tuneOsc.connect(tuneGain).connect(audioCtx.destination);
+    tuneOsc.start();
+  }
+
+  function setNoiseVolume(clarity) {
+    if (!noiseGain || muted) return;
+    // Louder static when clarity is low
+    const target = Math.max(0, (1 - clarity) * 0.12);
+    noiseGain.gain.setTargetAtTime(target, audioCtx.currentTime, 0.08);
+  }
+
+  function playTuningTick() {
+    if (muted) { ensureAudio(); return; }
+    ensureAudio();
+    tuneOsc.frequency.setValueAtTime(300 + freq * 6, audioCtx.currentTime);
+    tuneGain.gain.cancelScheduledValues(audioCtx.currentTime);
+    tuneGain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+    tuneGain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.12);
+  }
+
+  function playChime() {
+    if (muted) return;
+    ensureAudio();
+    const notes = [523.25, 659.25, 783.99, 1046.5]; // C E G C (arpeggio)
+    notes.forEach((freqHz, i) => {
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = freqHz;
+      g.gain.value = 0.0001;
+      osc.connect(g).connect(audioCtx.destination);
+      const start = audioCtx.currentTime + i * 0.07;
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + 0.35);
+      osc.start(start);
+      osc.stop(start + 0.4);
+    });
+  }
+
+  function playErrorBlip() {
+    if (muted) return;
+    ensureAudio();
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = 'square';
+    osc.frequency.value = 120;
+    g.gain.value = 0.001;
+    osc.connect(g).connect(audioCtx.destination);
+    const start = audioCtx.currentTime;
+    g.gain.setValueAtTime(0.08, start);
+    g.gain.exponentialRampToValueAtTime(0.0001, start + 0.18);
+    osc.frequency.exponentialRampToValueAtTime(60, start + 0.18);
+    osc.start(start);
+    osc.stop(start + 0.2);
+  }
+
+  function playGameOverSound() {
+    if (muted) return;
+    ensureAudio();
+    const notes = [392, 329.6, 261.6, 196];
+    notes.forEach((freqHz, i) => {
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.value = freqHz;
+      g.gain.value = 0.0001;
+      osc.connect(g).connect(audioCtx.destination);
+      const start = audioCtx.currentTime + i * 0.16;
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.exponentialRampToValueAtTime(0.13, start + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + 0.3);
+      osc.start(start);
+      osc.stop(start + 0.32);
+    });
+  }
+
+  function updateMuteButton() {
+    el.muteBtn.textContent = muted ? '🔇' : '🔊';
+  }
+
+  /* ---------------------------------------------------------
+     HELPERS
+  --------------------------------------------------------- */
+  function randomFreq() {
+    return Math.random() * (FREQ_MAX - FREQ_MIN) + FREQ_MIN;
+  }
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  /* ---- Best-score leaderboard (top 5, persisted in localStorage) ---- */
+  function loadTopScores() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(TOP_SCORES_KEY) || '[]');
+      if (Array.isArray(raw)) return raw.filter((n) => Number.isFinite(n)).sort((a, b) => b - a);
+    } catch (e) { /* corrupt data, ignore and reset */ }
+    return [];
+  }
+
+  function saveScoreToLeaderboard(finalScore) {
+    topScores.push(finalScore);
+    topScores.sort((a, b) => b - a);
+    topScores = topScores.slice(0, MAX_TOP_SCORES);
+    localStorage.setItem(TOP_SCORES_KEY, JSON.stringify(topScores));
+    return topScores.indexOf(finalScore) + 1; // 1-based rank, or 0 if it didn't make the list
+  }
+
+  function renderLeaderboard(listEl) {
+    listEl.innerHTML = '';
+    if (topScores.length === 0) {
+      const li = document.createElement('li');
+      li.className = 'lb-empty';
+      li.textContent = 'No scores yet — be the first!';
+      listEl.appendChild(li);
+      return;
+    }
+    topScores.forEach((s, i) => {
+      const li = document.createElement('li');
+      const rank = document.createElement('span');
+      rank.className = 'lb-rank';
+      rank.textContent = `#${i + 1}`;
+      const val = document.createElement('span');
+      val.textContent = s;
+      li.appendChild(rank);
+      li.appendChild(val);
+      listEl.appendChild(li);
+    });
+  }
+
+  function refreshAllLeaderboards() {
+    el.startHighScore.textContent = highScore;
+    el.gameOverHighScore.textContent = highScore;
+    renderLeaderboard(el.startLeaderboardList);
+    renderLeaderboard(el.gameOverLeaderboardList);
+  }
+
+  function getDrainRate() {
+    const scoreBonus = Math.min(score * DRAIN_PER_SCORE, MAX_SCORE_DRAIN_BONUS);
+    return BASE_DRAIN_RATE + (level - 1) * DRAIN_PER_LEVEL + scoreBonus;
+  }
+  function getDriftSpeed() { return BASE_DRIFT + (level - 1) * DRIFT_PER_LEVEL; }
+
+  function clarityFromDistance(dist) {
+    return clamp(1 - dist / TOLERANCE_RANGE, 0, 1);
+  }
+
+  /* ---------------------------------------------------------
+     STATE TRANSITIONS
+  --------------------------------------------------------- */
+  function showScreen(name) {
+    el.startScreen.classList.toggle('hidden', name !== 'start');
+    el.pauseScreen.classList.toggle('hidden', name !== 'pause');
+    el.gameOverScreen.classList.toggle('hidden', name !== 'gameover');
+  }
+
+  function startGame() {
+    ensureAudio();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+
+    freq = 50;
+    target = randomFreq();
+    driftDir = Math.random() < 0.5 ? -1 : 1;
+    meter = 100;
+    score = 0;
+    level = 1;
+    locksThisLevel = 0;
+    lockFlashTimer = 0;
+    errorFlashTimer = 0;
+    state = 'playing';
+    showScreen('none');
+    updateHUD();
+  }
+
+  function pauseGame() {
+    if (state !== 'playing') return;
+    state = 'paused';
+    showScreen('pause');
+    setNoiseVolume(1); // will be re-evaluated on resume; mute for now
+    if (noiseGain) noiseGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
+  }
+
+  function resumeGame() {
+    if (state !== 'paused') return;
+    state = 'playing';
+    showScreen('none');
+    lastTime = performance.now();
+  }
+
+  function togglePause() {
+    if (state === 'playing') pauseGame();
+    else if (state === 'paused') resumeGame();
+  }
+
+  function endGame() {
+    state = 'gameover';
+    playGameOverSound();
+    vibrate([80, 40, 80]);
+    if (noiseGain) noiseGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1);
+
+    let isNewHigh = false;
+    if (score > highScore) {
+      highScore = score;
+      localStorage.setItem(HS_KEY, String(highScore));
+      isNewHigh = true;
+    }
+
+    // Record this run in the persistent top-scores leaderboard
+    saveScoreToLeaderboard(score);
+    refreshAllLeaderboards();
+
+    el.finalScoreText.textContent = `Final Score: ${score}`;
+    el.newHighScoreText.style.visibility = isNewHigh ? 'visible' : 'hidden';
+    el.newHighScoreText.textContent = 'NEW HIGH SCORE!';
+    updateHUD();
+    showScreen('gameover');
+  }
+
+  function restartGame() {
+    startGame();
+  }
+
+  /* ---------------------------------------------------------
+     INPUT
+  --------------------------------------------------------- */
+  window.addEventListener('keydown', (e) => {
+    switch (e.code) {
+      case 'ArrowLeft':
+      case 'KeyA':
+        keys.left = true;
+        e.preventDefault();
+        break;
+      case 'ArrowRight':
+      case 'KeyD':
+        keys.right = true;
+        e.preventDefault();
+        break;
+      case 'Space':
+        e.preventDefault();
+        if (state === 'playing') attemptLock();
+        else if (state === 'start') startGame();
+        break;
+      case 'KeyP':
+      case 'Escape':
+        togglePause();
+        break;
+      case 'KeyR':
+        if (state === 'gameover') restartGame();
+        break;
+      case 'Enter':
+        if (state === 'start') startGame();
+        break;
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+  });
+
+  // Touch/click support: tap left or right half of the frequency dial to nudge
+  el.dialNeedle.parentElement.addEventListener('pointerdown', (e) => {
+    if (state !== 'playing') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const half = rect.left + rect.width / 2;
+    if (e.clientX < half) { freq = clamp(freq - 5, FREQ_MIN, FREQ_MAX); }
+    else { freq = clamp(freq + 5, FREQ_MIN, FREQ_MAX); }
+    playTuningTick();
+  });
+
+  el.startBtn.addEventListener('click', startGame);
+  el.resumeBtn.addEventListener('click', resumeGame);
+  el.restartBtn.addEventListener('click', restartGame);
+
+  el.pauseBtn.addEventListener('click', togglePause);
+
+  el.muteBtn.addEventListener('click', () => {
+    muted = !muted;
+    localStorage.setItem(MUTE_KEY, String(muted));
+    updateMuteButton();
+    if (muted && noiseGain) noiseGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state === 'playing') pauseGame();
+  });
+
+  /* ---------------------------------------------------------
+     MOBILE TOUCH CONTROLS
+     Hold-to-tune buttons behave exactly like holding the arrow
+     keys; the lock button behaves exactly like pressing Space.
+     Using Pointer Events so it works for touch, mouse, and pen.
+  --------------------------------------------------------- */
+  function bindHoldButton(button, onDown, onUp) {
+    const start = (e) => {
+      e.preventDefault();
+      button.classList.add('pressed');
+      onDown();
+    };
+    const end = (e) => {
+      e.preventDefault();
+      button.classList.remove('pressed');
+      onUp();
+    };
+    button.addEventListener('pointerdown', start);
+    button.addEventListener('pointerup', end);
+    button.addEventListener('pointercancel', end);
+    button.addEventListener('pointerleave', end);
+    // Prevent the "ghost click" / context menu some browsers fire on long-press
+    button.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  bindHoldButton(
+    el.tuneLeftBtn,
+    () => { keys.left = true; },
+    () => { keys.left = false; }
+  );
+  bindHoldButton(
+    el.tuneRightBtn,
+    () => { keys.right = true; },
+    () => { keys.right = false; }
+  );
+
+  el.lockBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    el.lockBtn.classList.add('pressed');
+    if (state === 'playing') {
+      attemptLock();
+    } else if (state === 'start') {
+      startGame();
+    } else if (state === 'gameover') {
+      restartGame();
+    }
+  });
+  el.lockBtn.addEventListener('pointerup', () => el.lockBtn.classList.remove('pressed'));
+  el.lockBtn.addEventListener('pointercancel', () => el.lockBtn.classList.remove('pressed'));
+
+  function vibrate(pattern) {
+    if (navigator.vibrate) navigator.vibrate(pattern);
+  }
+
+  /* ---------------------------------------------------------
+     CORE GAME LOGIC
+  --------------------------------------------------------- */
+  function attemptLock() {
+    const dist = Math.abs(freq - target);
+    if (dist <= LOCK_THRESHOLD) {
+      // Success! Score bonus for precision.
+      const precisionBonus = Math.round((1 - dist / LOCK_THRESHOLD) * 50);
+      score += 100 + precisionBonus;
+      meter = 100;
+      locksThisLevel++;
+      if (locksThisLevel >= LOCKS_PER_LEVEL) {
+        locksThisLevel = 0;
+        level++;
+      }
+      target = randomFreq();
+      driftDir = Math.random() < 0.5 ? -1 : 1;
+      lockFlashTimer = 0.7;
+      playChime();
+      vibrate(35);
+    } else {
+      // Missed lock attempt — small penalty, audible feedback
+      meter = clamp(meter - 6, 0, 100);
+      errorFlashTimer = 0.3;
+      playErrorBlip();
+      vibrate([20, 30, 20]);
+    }
+    updateHUD();
+  }
+
+  function updateHUD() {
+    el.scoreValue.textContent = score;
+    el.highScoreValue.textContent = highScore;
+    el.levelValue.textContent = level;
+  }
+
+  function updateFrequency(dt) {
+    let moved = false;
+    if (keys.left) { freq -= TUNE_SPEED * dt; moved = true; }
+    if (keys.right) { freq += TUNE_SPEED * dt; moved = true; }
+    freq = clamp(freq, FREQ_MIN, FREQ_MAX);
+
+    if (moved) {
+      tickAccumulator += dt;
+      if (tickAccumulator > 0.09) {
+        tickAccumulator = 0;
+        playTuningTick();
+      }
+      // knob spins while tuning
+      knobAngle += (keys.right ? 1 : -1) * dt * 220;
+      el.knobFreq.style.transform = `rotate(${knobAngle}deg)`;
+    }
+  }
+  let tickAccumulator = 0;
+  let knobAngle = 0;
+
+  function updateTarget(dt) {
+    // Target slowly drifts, forcing continual re-tuning. Speed scales with level.
+    const speed = getDriftSpeed();
+    target += driftDir * speed * dt;
+    if (target <= FREQ_MIN || target >= FREQ_MAX) {
+      driftDir *= -1;
+      target = clamp(target, FREQ_MIN, FREQ_MAX);
+    }
+  }
+
+  function updateMeter(dt, clarity) {
+    // Drains faster the further you are from the target; nearly stalls when locked-in.
+    const drain = getDrainRate() * (0.35 + 0.65 * (1 - clarity));
+    meter = clamp(meter - drain * dt, 0, 100);
+    if (meter <= 0) {
+      endGame();
+    }
+  }
+
+  /* ---------------------------------------------------------
+     RENDERING
+  --------------------------------------------------------- */
+  function renderStatic(clarity) {
+    // Draw coarse grayscale noise; alpha of the canvas element itself
+    // is faded via CSS-driven opacity so the broadcast shows through.
+    const imgData = ctx.createImageData(CANVAS_W, CANVAS_H);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const v = Math.random() * 255;
+      d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = 255;
+    }
+    ctx.putImageData(imgData, 0, 0);
+
+    // Occasional horizontal roll bar for authenticity
+    if (Math.random() < 0.04) {
+      const y = Math.random() * CANVAS_H;
+      ctx.fillStyle = 'rgba(255,255,255,0.15)';
+      ctx.fillRect(0, y, CANVAS_W, 4);
+    }
+
+    el.staticCanvas.style.opacity = String(1 - clarity);
+  }
+
+  function renderUI(dist, clarity) {
+    // Frequency dial needle position
+    const pct = (freq - FREQ_MIN) / (FREQ_MAX - FREQ_MIN) * 100;
+    el.dialNeedle.style.left = `${pct}%`;
+    el.freqReadout.textContent = freq.toFixed(1);
+
+    // Signal meter bar + color state
+    el.meterFill.style.width = `${meter}%`;
+    el.meterFill.classList.toggle('warn', meter <= 50 && meter > 20);
+    el.meterFill.classList.toggle('danger', meter <= 20);
+
+    // Tuning proximity bars (5 segments lit by clarity)
+    const litCount = Math.round(clarity * 5);
+    for (let i = 0; i < el.lockBars.length; i++) {
+      el.lockBars[i].classList.toggle('lit', i < litCount);
+    }
+
+    // Glitch layer active when very close to lock
+    el.glitchLayer.classList.toggle('active', clarity > 0.6 && clarity < 1);
+
+    // No signal overlay
+    el.noSignalOverlay.classList.toggle('visible', meter <= 0);
+
+    // Broadcast "ON AIR" success flash text
+    if (lockFlashTimer > 0) {
+      el.broadcastText.textContent = 'SIGNAL LOCKED!';
+      el.broadcastText.style.color = '#39ff88';
+    } else if (errorFlashTimer > 0) {
+      el.broadcastText.textContent = 'MISTUNED';
+      el.broadcastText.style.color = '#ff3b30';
+    } else {
+      el.broadcastText.textContent = 'ON AIR';
+      el.broadcastText.style.color = '';
+    }
+  }
+
+  /* ---------------------------------------------------------
+     MAIN LOOP
+  --------------------------------------------------------- */
+  function loop(now) {
+    const dt = Math.min((now - lastTime) / 1000, 0.05); // clamp for tab-switch spikes
+    lastTime = now;
+
+    if (state === 'playing') {
+      updateFrequency(dt);
+      updateTarget(dt);
+
+      const dist = Math.abs(freq - target);
+      const clarity = clarityFromDistance(dist);
+
+      updateMeter(dt, clarity);
+      setNoiseVolume(clarity);
+
+      if (lockFlashTimer > 0) lockFlashTimer -= dt;
+      if (errorFlashTimer > 0) errorFlashTimer -= dt;
+
+      renderStatic(clarity);
+      renderUI(dist, clarity);
+      updateHUD();
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  /* ---------------------------------------------------------
+     INIT
+  --------------------------------------------------------- */
+  el.highScoreValue.textContent = highScore;
+  refreshAllLeaderboards();
+  updateMuteButton();
+  showScreen('start');
+  requestAnimationFrame((t) => { lastTime = t; requestAnimationFrame(loop); });
+
+})();
+
+</script>
+</body>
+</html>
